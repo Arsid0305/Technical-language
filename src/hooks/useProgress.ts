@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { fetchLatestProgress, saveProgressToSupabase } from '@/lib/progressService'
+import { mergeProgress } from '@/lib/mergeProgress'
 
 export interface Mistake {
   day: number
@@ -80,6 +81,8 @@ export function useProgress() {
 
   const fromRemote = useRef(false)
   const hasLoaded = useRef(false)
+  const isFirstRender = useRef(true)
+  const editedBeforeLoad = useRef(false)
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // Растёт после каждой загрузки прогресса из базы — по нему экран урока
@@ -98,8 +101,15 @@ export function useProgress() {
           if (cancelled) return
           hasLoaded.current = true
           if (!remote) return
-          fromRemote.current = true
-          setProgress({ ...defaultProgress, ...(remote as Partial<UserProgress>) })
+          const remoteProgress = { ...defaultProgress, ...(remote as Partial<UserProgress>) }
+          if (editedBeforeLoad.current) {
+            // Пока база не отвечала, пользователь занимался — сливаем, а не затираем,
+            // и сохраняем результат (fromRemote не ставим).
+            setProgress((prev) => mergeProgress(remoteProgress, prev))
+          } else {
+            fromRemote.current = true
+            setProgress(remoteProgress)
+          }
           setRemoteVersion((v) => v + 1)
         })
         .catch((e) => {
@@ -124,7 +134,8 @@ export function useProgress() {
       window.dispatchEvent(new CustomEvent('storage-quota-exceeded'))
     }
     // Don't write to Supabase until remote data has been fetched — avoids overwriting real progress with defaultProgress
-    if (!hasLoaded.current) return
+    if (isFirstRender.current) { isFirstRender.current = false; return }
+    if (!hasLoaded.current) { editedBeforeLoad.current = true; return }
     // Skip Supabase save when this state change came from Supabase load
     if (fromRemote.current) {
       fromRemote.current = false
@@ -143,7 +154,7 @@ export function useProgress() {
       if (saveTimer.current) {
         clearTimeout(saveTimer.current)
         saveTimer.current = null
-        saveProgressToSupabase(progress as unknown as Record<string, unknown>).catch(console.error)
+        saveProgressToSupabase(progress as unknown as Record<string, unknown>, { onUnload: true }).catch(console.error)
       }
     }
     const onVisibility = () => { if (document.visibilityState === 'hidden') flush() }

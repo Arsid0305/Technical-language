@@ -31,15 +31,21 @@ export async function fetchLatestProgress(): Promise<Record<string, unknown> | n
   return rows[0]?.data ?? null
 }
 
+// Лимит тела keepalive-запроса в браузере — 64 КиБ; больше — fetch падает целиком.
+const KEEPALIVE_MAX_BYTES = 60_000
+
 export async function saveProgressToSupabase(
-  data: Record<string, unknown>
+  data: Record<string, unknown>,
+  opts: { onUnload?: boolean } = {}
 ): Promise<void> {
+  const body = JSON.stringify({ device_id: SYNC_KEY, data, updated_at: new Date().toISOString() })
+  // keepalive — только при закрытии вкладки и только если тело влезает в лимит
+  const keepalive = !!opts.onUnload && new Blob([body]).size <= KEEPALIVE_MAX_BYTES
   const res = await fetch(`${SUPABASE_URL}/rest/v1/progress`, {
     method: 'POST',
-    // keepalive — запрос из beforeunload/visibilitychange не обрывается при закрытии вкладки
-    keepalive: true,
+    keepalive,
     headers: { ...baseHeaders, 'Content-Profile': DB_SCHEMA, Prefer: 'resolution=merge-duplicates' },
-    body: JSON.stringify({ device_id: SYNC_KEY, data, updated_at: new Date().toISOString() }),
+    body,
   })
   if (!res.ok) {
     const text = await res.text().catch(() => '')
