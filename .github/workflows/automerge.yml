@@ -15,7 +15,7 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
-    if: startsWith(github.head_ref, 'claude/') || startsWith(github.head_ref, 'cursor/')
+    if: startsWith(github.head_ref, 'claude/') || startsWith(github.head_ref, 'codex/') || startsWith(github.head_ref, 'cursor/')
     permissions:
       contents: read
     steps:

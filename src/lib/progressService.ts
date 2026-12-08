@@ -14,26 +14,38 @@ const baseHeaders = {
   'Content-Type': 'application/json',
 }
 
+// null — только если строки прогресса в базе действительно нет.
+// Ошибка HTTP или сети — исключение: вызывающий не должен считать, что прогресс пуст,
+// иначе первое же действие затрёт общий прогресс (база спит / просыпается — OPS-2).
 export async function fetchLatestProgress(): Promise<Record<string, unknown> | null> {
   const res = await fetch(
     `${SUPABASE_URL}/rest/v1/progress?device_id=eq.${SYNC_KEY}&select=data`,
     { headers: { ...baseHeaders, 'Accept-Profile': DB_SCHEMA } }
   )
   if (!res.ok) {
-    console.error('[progress] fetch failed:', res.status, await res.text().catch(() => ''))
-    return null
+    const text = await res.text().catch(() => '')
+    throw new Error(`[progress] fetch failed: ${res.status} ${text}`)
   }
   const rows = await res.json()
+  if (!Array.isArray(rows)) throw new Error('[progress] fetch: unexpected response')
   return rows[0]?.data ?? null
 }
 
+// Лимит тела keepalive-запроса в браузере — 64 КиБ; больше — fetch падает целиком.
+const KEEPALIVE_MAX_BYTES = 60_000
+
 export async function saveProgressToSupabase(
-  data: Record<string, unknown>
+  data: Record<string, unknown>,
+  opts: { onUnload?: boolean } = {}
 ): Promise<void> {
+  const body = JSON.stringify({ device_id: SYNC_KEY, data, updated_at: new Date().toISOString() })
+  // keepalive — только при закрытии вкладки и только если тело влезает в лимит
+  const keepalive = !!opts.onUnload && new Blob([body]).size <= KEEPALIVE_MAX_BYTES
   const res = await fetch(`${SUPABASE_URL}/rest/v1/progress`, {
     method: 'POST',
+    keepalive,
     headers: { ...baseHeaders, 'Content-Profile': DB_SCHEMA, Prefer: 'resolution=merge-duplicates' },
-    body: JSON.stringify({ device_id: SYNC_KEY, data, updated_at: new Date().toISOString() }),
+    body,
   })
   if (!res.ok) {
     const text = await res.text().catch(() => '')
