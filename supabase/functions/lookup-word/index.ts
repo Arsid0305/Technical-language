@@ -84,7 +84,9 @@ Deno.serve(async (req) => {
     const supabaseUrl = Deno.env.get('SUPABASE_URL')
     const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
 
-    if (!openaiKey) {
+    // Без адреса базы или сервисного ключа лимит не проверить — отказываем (fail-closed, как SEC-7),
+    // а не пропускаем платный вызов OpenAI без лимита.
+    if (!openaiKey || !supabaseUrl || !serviceKey) {
       return new Response(JSON.stringify({ error: 'Service misconfigured' }), { status: 503, headers: corsHeaders })
     }
 
@@ -99,14 +101,12 @@ Deno.serve(async (req) => {
       }
     }
 
-    if (supabaseUrl && serviceKey) {
-      const allowed = await checkRateLimit(supabaseUrl, serviceKey, req, 'lookup-word', 50)
-      if (!allowed) {
-        return new Response(
-          JSON.stringify({ error: 'Rate limit exceeded. Try again in an hour.' }),
-          { status: 429, headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Retry-After': '3600' } }
-        )
-      }
+    const allowed = await checkRateLimit(supabaseUrl, serviceKey, req, 'lookup-word', 50)
+    if (!allowed) {
+      return new Response(
+        JSON.stringify({ error: 'Rate limit exceeded. Try again in an hour.' }),
+        { status: 429, headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Retry-After': '3600' } }
+      )
     }
 
     const body = await req.json().catch(() => null)

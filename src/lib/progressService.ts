@@ -14,16 +14,20 @@ const baseHeaders = {
   'Content-Type': 'application/json',
 }
 
+// null — только если строки прогресса в базе действительно нет.
+// Ошибка HTTP или сети — исключение: вызывающий не должен считать, что прогресс пуст,
+// иначе первое же действие затрёт общий прогресс (база спит / просыпается — OPS-2).
 export async function fetchLatestProgress(): Promise<Record<string, unknown> | null> {
   const res = await fetch(
     `${SUPABASE_URL}/rest/v1/progress?device_id=eq.${SYNC_KEY}&select=data`,
     { headers: { ...baseHeaders, 'Accept-Profile': DB_SCHEMA } }
   )
   if (!res.ok) {
-    console.error('[progress] fetch failed:', res.status, await res.text().catch(() => ''))
-    return null
+    const text = await res.text().catch(() => '')
+    throw new Error(`[progress] fetch failed: ${res.status} ${text}`)
   }
   const rows = await res.json()
+  if (!Array.isArray(rows)) throw new Error('[progress] fetch: unexpected response')
   return rows[0]?.data ?? null
 }
 
@@ -32,6 +36,8 @@ export async function saveProgressToSupabase(
 ): Promise<void> {
   const res = await fetch(`${SUPABASE_URL}/rest/v1/progress`, {
     method: 'POST',
+    // keepalive — запрос из beforeunload/visibilitychange не обрывается при закрытии вкладки
+    keepalive: true,
     headers: { ...baseHeaders, 'Content-Profile': DB_SCHEMA, Prefer: 'resolution=merge-duplicates' },
     body: JSON.stringify({ device_id: SYNC_KEY, data, updated_at: new Date().toISOString() }),
   })
