@@ -16,10 +16,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
       - uses: supabase/setup-cli@1dedf2c611547ede7232d26866dd3c56ab903bbb  # v1.7.3
         with:
-          version: latest
-      - run: supabase functions deploy generate-lesson --project-ref ${{ secrets.SUPABASE_PROJECT_REF }}
+          version: 3.6.0
+      - run: supabase functions deploy generate-lesson --project-ref ${{ secrets.SUPABASE_PROJECT_REF }} --yes
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SBP_ACCESS_TOKEN }}
-      - run: supabase functions deploy lookup-word --project-ref ${{ secrets.SUPABASE_PROJECT_REF }}
+      - run: supabase functions deploy lookup-word --project-ref ${{ secrets.SUPABASE_PROJECT_REF }} --yes
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SBP_ACCESS_TOKEN }}
