@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { fetchLatestProgress, saveProgressToSupabase } from '@/lib/progressService'
+import { mergeProgress } from '@/lib/mergeProgress'
 
 export interface Mistake {
   day: number
@@ -80,18 +81,49 @@ export function useProgress() {
 
   const fromRemote = useRef(false)
   const hasLoaded = useRef(false)
+  const isFirstRender = useRef(true)
+  const editedBeforeLoad = useRef(false)
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  // On mount: load progress from Supabase for THIS device_id (last saved on this device wins)
+  // Растёт после каждой загрузки прогресса из базы — по нему экран урока
+  // переключается на текущий день (Index.tsx).
+  const [remoteVersion, setRemoteVersion] = useState(0)
+
+  // On mount: load the shared progress from Supabase (SYNC_KEY 'user', see progressService).
+  // Пока загрузка не удалась, в базу не пишем ничего (hasLoaded = false) и повторяем попытку:
+  // сбой загрузки ≠ «прогресса нет», иначе локальный state затрёт общий прогресс.
   useEffect(() => {
-    fetchLatestProgress()
-      .then((remote) => {
-        hasLoaded.current = true
-        if (!remote) return
-        fromRemote.current = true
-        setProgress({ ...defaultProgress, ...(remote as Partial<UserProgress>) })
-      })
-      .catch((e) => { hasLoaded.current = true; console.error(e) })
+    let cancelled = false
+    let retryTimer: ReturnType<typeof setTimeout> | null = null
+    const load = (attempt: number) => {
+      fetchLatestProgress()
+        .then((remote) => {
+          if (cancelled) return
+          hasLoaded.current = true
+          if (!remote) return
+          const remoteProgress = { ...defaultProgress, ...(remote as Partial<UserProgress>) }
+          if (editedBeforeLoad.current) {
+            // Пока база не отвечала, пользователь занимался — сливаем, а не затираем,
+            // и сохраняем результат (fromRemote не ставим).
+            setProgress((prev) => mergeProgress(remoteProgress, prev))
+          } else {
+            fromRemote.current = true
+            setProgress(remoteProgress)
+          }
+          setRemoteVersion((v) => v + 1)
+        })
+        .catch((e) => {
+          if (cancelled) return
+          console.error(e)
+          const delay = Math.min(60_000, 2_000 * 2 ** attempt)
+          retryTimer = setTimeout(() => load(attempt + 1), delay)
+        })
+    }
+    load(0)
+    return () => {
+      cancelled = true
+      if (retryTimer) clearTimeout(retryTimer)
+    }
   }, [])
 
   useEffect(() => {
@@ -102,7 +134,8 @@ export function useProgress() {
       window.dispatchEvent(new CustomEvent('storage-quota-exceeded'))
     }
     // Don't write to Supabase until remote data has been fetched — avoids overwriting real progress with defaultProgress
-    if (!hasLoaded.current) return
+    if (isFirstRender.current) { isFirstRender.current = false; return }
+    if (!hasLoaded.current) { editedBeforeLoad.current = true; return }
     // Skip Supabase save when this state change came from Supabase load
     if (fromRemote.current) {
       fromRemote.current = false
@@ -121,7 +154,7 @@ export function useProgress() {
       if (saveTimer.current) {
         clearTimeout(saveTimer.current)
         saveTimer.current = null
-        saveProgressToSupabase(progress as unknown as Record<string, unknown>).catch(console.error)
+        saveProgressToSupabase(progress as unknown as Record<string, unknown>, { onUnload: true }).catch(console.error)
       }
     }
     const onVisibility = () => { if (document.visibilityState === 'hidden') flush() }
@@ -253,6 +286,7 @@ export function useProgress() {
 
   return {
     progress,
+    remoteVersion,
     getDayProgress,
     markTextCompleted,
     markTasksCompleted,

@@ -15,6 +15,7 @@ import {
   getGlossaryKey,
   fetchGlossaryFromSupabase,
   upsertGlossaryWord,
+  insertGlossaryWordsIfMissing,
   deleteGlossaryWord,
 } from '@/lib/glossaryService'
 import { toast } from 'sonner'
@@ -27,6 +28,7 @@ const Index = () => {
 
   const {
     progress,
+    remoteVersion,
     getDayProgress,
     markTextCompleted,
     markTasksCompleted,
@@ -89,11 +91,10 @@ const Index = () => {
     words: { word: string; translation: string; explanation?: string; explanationRu?: string; example?: string; exampleRu?: string }[]
   ) => {
     addToGlossary(words)
-    const deviceId = getGlossaryKey()
-    words.forEach(({ word, translation, explanation, explanationRu, example, exampleRu }) => {
-      upsertGlossaryWord(deviceId, word.toLowerCase().trim(), { translation, explanation, explanationRu, example, exampleRu })
-        .catch(console.error)
-    })
+    insertGlossaryWordsIfMissing(
+      getGlossaryKey(),
+      words.map(({ word, ...entry }) => ({ word: word.toLowerCase().trim(), entry })),
+    ).catch(console.error)
   }, [addToGlossary])
 
   // Add lesson vocabulary to glossary when lesson loads
@@ -101,9 +102,18 @@ const Index = () => {
     if (lesson?.text?.vocabulary) handleAddToGlossary(lesson.text.vocabulary)
   }, [lesson, handleAddToGlossary])
 
+  // На текущий урок переходим только после загрузки прогресса из базы и по кнопке
+  // «Сегодня» в навигации. Не по каждому изменению currentDay: иначе выбор прошлого
+  // урока в «Прогрессе» перебивался, а после закрепления экран сразу уходил на следующий урок.
   useEffect(() => {
-    if (currentView === 'today') setTargetDay(progress.currentDay)
-  }, [currentView, progress.currentDay])
+    if (remoteVersion > 0) setTargetDay(progress.currentDay)
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- только по факту загрузки, не по currentDay
+  }, [remoteVersion])
+
+  const handleViewChange = useCallback((view: ViewMode) => {
+    if (view === 'today') setTargetDay(progress.currentDay)
+    setCurrentView(view)
+  }, [progress.currentDay])
 
   const handleAddManualWord = useCallback((word: string, entry: GlossaryEntry) => {
     addManualWord(word, entry)
@@ -273,7 +283,7 @@ const Index = () => {
         )}
       </main>
 
-      <Navigation currentView={currentView} onViewChange={setCurrentView} hasMistakes={allMistakes.length > 0} />
+      <Navigation currentView={currentView} onViewChange={handleViewChange} hasMistakes={allMistakes.length > 0} />
     </div>
   )
 }

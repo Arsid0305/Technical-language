@@ -75,6 +75,33 @@ export async function upsertGlossaryWord(
   })
 }
 
+// Слова из словаря урока: одним запросом и только новые.
+// ignore-duplicates — уже сохранённые слова не трогаем, иначе пустые поля урока
+// (explanation_ru, example_ru, manual) затрут дополненное через «Подробнее» или вручную.
+export async function insertGlossaryWordsIfMissing(
+  deviceId: string,
+  words: { word: string; entry: GlossaryEntry }[]
+): Promise<void> {
+  if (words.length === 0) return
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/glossary?on_conflict=device_id,word`, {
+    method: 'POST',
+    headers: { ...baseHeaders, 'Content-Profile': DB_SCHEMA, Prefer: 'resolution=ignore-duplicates' },
+    body: JSON.stringify(words.map(({ word, entry }) => ({
+      device_id: deviceId,
+      word,
+      translation: entry.translation,
+      explanation: entry.explanation ?? null,
+      explanation_ru: entry.explanationRu ?? null,
+      example: entry.example ?? null,
+      example_ru: entry.exampleRu ?? null,
+      manual: false,
+    }))),
+  })
+  if (!res.ok) {
+    throw new Error(`[glossary] bulk insert failed: ${res.status} ${await res.text().catch(() => '')}`)
+  }
+}
+
 export async function deleteGlossaryWord(
   deviceId: string,
   word: string
