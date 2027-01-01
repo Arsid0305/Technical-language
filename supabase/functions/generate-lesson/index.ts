@@ -113,7 +113,7 @@ const TOPICS: { title: string; detail: string; beginner?: boolean }[] = [
   { title: 'React Advanced: Custom Hooks and useCallback', detail: 'extracting reusable logic into custom hooks; naming convention use*; when useCallback prevents unnecessary re-renders; when NOT to over-optimize; React.memo basics' },
 
   // ── AI_OS / VIBE CODING WORKFLOW ──────────────────────────────────────────────────────────────────────────────────
-  { title: 'Claude Code: Branches, Automerge, and CLAUDE.md', detail: 'claude/* branch naming; CLAUDE.md adapter file; automerge.yml workflow; "push to branch, CI merges to main"; subagent; haiku vs sonnet vs opus model; BIG task vs SMALL task; "разрабатывать на ветке claude/..., никогда не пушить напрямую в main"' },
+  { title: 'Claude Code: Branches, Pull Requests, and CLAUDE.md', detail: 'claude/* branch naming; CLAUDE.md adapter file; AGENTS.md shared entry for any AI; "one session — one pull request"; "CI runs build and tests, a human merges with the button"; "never merge through the API"; subagent; haiku vs sonnet vs opus model; BIG task vs SMALL task; "разрабатывать на ветке claude/..., никогда не пушить напрямую в main"' },
   { title: 'Reading a Code Audit Report', detail: 'severity (critical / high / medium / low / info); root cause; consequence; recommended fix; confidence; "this will silently fail when…"; "the pattern X is vulnerable because…"; findings grouped by category (security / architecture / performance / code quality)' },
   { title: 'Vercel: Build Logs and Deployment Errors', detail: '"Build failed"; "Deployment ready"; "Error: Cannot find module"; preview deployment; production deployment; build minutes; install command; build command; environment variable; "Function Logs" in Vercel dashboard; redeploy; rollback deployment' },
   { title: 'GitHub Actions: Reading CI Workflow Logs', detail: 'workflow trigger (push / pull_request); job; step; runner; "Run npm ci"; "Process completed with exit code 1"; "Run npm run build"; workflow badge; re-run failed jobs; reading step output; "Error: …" vs "Warning: …"' },
@@ -181,7 +181,7 @@ Deno.serve(async (req) => {
     const clip = (v: unknown) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, 200) : '')
     const mistakes = (Array.isArray(body.mistakes) ? body.mistakes : [])
       .slice(0, 10)
-      .map((m: any) => ({ q: clip(m?.question), wrong: clip(m?.userAnswer), right: clip(m?.correctAnswer) }))
+      .map((m: Record<string, unknown> | null) => ({ q: clip(m?.question), wrong: clip(m?.userAnswer), right: clip(m?.correctAnswer) }))
       .filter((m: { q: string; right: string }) => m.q && m.right)
     const force = body.force === true
 
@@ -352,8 +352,8 @@ Requirements:
     const consolidation = normTasks(lessonContent?.consolidation, 'c')
     const extraPractice = normTasks(lessonContent?.extraPractice, 'e')
     const vocabulary = (Array.isArray(lessonContent?.text?.vocabulary) ? lessonContent.text.vocabulary : [])
-      .map((v: any) => (v && typeof v === 'object') ? { ...v, word: isString(v.word) ? v.word : v.term } : null)
-      .filter((v: any) => v && isString(v.word))
+      .map((v: Record<string, unknown> | null) => (v && typeof v === 'object') ? { ...v, word: isString(v.word) ? v.word : v.term } : null)
+      .filter((v): v is Record<string, unknown> & { word: string } => !!v && isString(v.word))
 
     const problems: string[] = []
     if (!isString(lessonContent?.text?.content)) problems.push('text.content')
